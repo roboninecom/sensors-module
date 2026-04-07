@@ -7,7 +7,10 @@
 // Wiring: single DATA wire connected to the ESP32 UART pin (half-duplex,
 // no external line driver or direction-control pin required).
 //
-// This device appears on the bus as ID 100.
+// This device appears on the bus as ID > 6 (outside the motor range 1–6).
+// The ID is compile-time only — WRITE packets are silently ignored, so the
+// ID cannot be reassigned over the bus; recompile with a different
+// FEETECH_SLAVE_ID to change it.
 //
 // Register map (read-only):
 //   0x38 – PRESENT_POSITION_L: low byte of force in millinewtons

@@ -4,13 +4,60 @@
 // Checksum:       ~(ID + LEN + INST + PARAMS...)
 // Status reply:   0xFF 0xFF | ID | LEN | ERR  | [DATA...]   | CHECKSUM
 //
+// Half-duplex TX gating
+// ---------------------
+// A standard ESP32 UART TX always drives the GPIO (push-pull HIGH when idle).
+// On a shared single-wire bus this permanently fights every LOW that a motor
+// drives for a start bit, corrupting all motor responses.
+//
+// Correct approach: two-step disable mirroring ESP-IDF gpio_output_disable().
+//
+//   tx_disable():
+//     1. Switch func_sel to SIG_GPIO_OUT_IDX – detach UART TX signal from pad.
+//     2. Clear GPIO.enable – disable the pad output buffer → truly high-Z.
+//   tx_enable():
+//     1. Set GPIO.enable – enable the output buffer (still routing GPIO.out=HIGH,
+//        so the line stays HIGH while we switch signal sources).
+//     2. Switch func_sel to U1TXD_OUT_IDX – UART TX now drives the pad.
+//
+// With oen_sel=0 (default), OE for SIG_GPIO_OUT_IDX comes from GPIO.enable.
+// Both steps are necessary: func_sel alone leaves OE controlled by the UART
+// peripheral (always 1); GPIO.enable alone has no effect because oen_sel=0 means
+// the peripheral (UART, OE=1) still overrides it.
+//
 // Transmitted bytes are echoed back on the shared DATA line; the driver
 // discards its own echo after every response.
+//
+// Debug logging
+// -------------
+// Define FEETECH_DEBUG to enable packet-level logging on Serial (USB).
+// Every packet seen on the bus is printed with its ID and instruction.
+// When the sensor responds, the outgoing packet is also logged.
+// Disable for production to avoid blocking the loop with Serial I/O.
+
+// #define FEETECH_DEBUG
+
+// Define FEETECH_TX_SILENT to completely suppress all sensor responses.
+// Use this to isolate whether the idle TX state (not the response TX) is
+// corrupting the bus.  Motors should become visible with this defined.
+// #define FEETECH_TX_SILENT
 
 #include "feetech_responder.h"
 #include <Arduino.h>
 #include <HardwareSerial.h>
+#include <soc/gpio_struct.h>
+#include <soc/gpio_sig_map.h>
 #include <string.h>
+
+// GPIO matrix signal indices (ESP32-S3).
+// U1TXD_OUT_IDX routes UART1 TX to a pad.
+// SIG_GPIO_OUT_IDX detaches any peripheral and routes the GPIO output register.
+#ifndef U1TXD_OUT_IDX
+#  define U1TXD_OUT_IDX    15
+#endif
+#ifndef SIG_GPIO_OUT_IDX
+#  define SIG_GPIO_OUT_IDX 256
+#endif
 
 #define SERVO_BAUD        1000000
 #define SERVO_TIMEOUT_MS  5
@@ -23,6 +70,37 @@
 
 static HardwareSerial *s_serial = &Serial1;
 static uint8_t s_regs[REG_MAP_SIZE];
+static int s_data_pin = -1;
+
+// ---------------------------------------------------------------------------
+// TX direction control – enable only while actively transmitting
+// ---------------------------------------------------------------------------
+
+static void tx_enable(void)
+{
+    // Step 1: re-enable the output buffer (func_sel is still SIG_GPIO_OUT_IDX so
+    // the pad briefly drives HIGH from GPIO.out – same level as bus idle, no glitch).
+    if (s_data_pin < 32) {
+        GPIO.enable_w1ts = (1UL << s_data_pin);
+    } else {
+        GPIO.enable1_w1ts.data = (1UL << (s_data_pin - 32));
+    }
+    // Step 2: connect UART1 TX signal to the pad.
+    GPIO.func_out_sel_cfg[s_data_pin].func_sel = U1TXD_OUT_IDX;
+}
+
+static void tx_disable(void)
+{
+    // Step 1: detach UART TX – pad now routes GPIO.out (HIGH) instead.
+    GPIO.func_out_sel_cfg[s_data_pin].func_sel = SIG_GPIO_OUT_IDX;
+    // Step 2: disable the output buffer → pad is truly high-Z.
+    // With oen_sel=0 and func_sel=SIG_GPIO_OUT_IDX, OE source is GPIO.enable.
+    if (s_data_pin < 32) {
+        GPIO.enable_w1tc = (1UL << s_data_pin);
+    } else {
+        GPIO.enable1_w1tc.data = (1UL << (s_data_pin - 32));
+    }
+}
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -37,6 +115,25 @@ static void discard_echo(uint8_t n)
         if (s_serial->available()) { s_serial->read(); done++; }
     }
 }
+
+// ---------------------------------------------------------------------------
+// Debug helpers
+// ---------------------------------------------------------------------------
+
+#ifdef FEETECH_DEBUG
+static void debug_dump_pkt(const char *label, uint8_t id, uint8_t length,
+                            const uint8_t *body)
+{
+    Serial.printf("[feetech] %s id=%02X len=%u inst=%02X",
+                  label, id, length, body[0]);
+    for (uint8_t i = 1; i < length - 1; i++) {
+        Serial.printf(" %02X", body[i]);
+    }
+    Serial.printf(" cs=%02X\n", body[length - 1]);
+}
+#endif
+
+// ---------------------------------------------------------------------------
 
 // Send a status response packet (error=0 for success).
 static void slave_respond(uint8_t error, const uint8_t *data, uint8_t data_len)
@@ -55,9 +152,19 @@ static void slave_respond(uint8_t error, const uint8_t *data, uint8_t data_len)
     for (uint8_t i = 0; i < data_len; i++) pkt[pos++] = data[i];
     pkt[pos++] = ~sum;
 
+#ifdef FEETECH_TX_SILENT
+    return;   // TX suppressed – sensor never drives the bus; motors should be visible
+#endif
+#ifdef FEETECH_DEBUG
+    Serial.printf("[feetech] TX err=%02X data_len=%u:", error, data_len);
+    for (uint8_t i = 0; i < data_len; i++) Serial.printf(" %02X", data[i]);
+    Serial.printf("\n");
+#endif
+    tx_enable();
     s_serial->write(pkt, pos);
     s_serial->flush();        // wait for last stop bit before reading echo
     discard_echo(pos);        // remove loopback echo from RX buffer
+    tx_disable();
 }
 
 // ---------------------------------------------------------------------------
@@ -66,17 +173,38 @@ static void slave_respond(uint8_t error, const uint8_t *data, uint8_t data_len)
 
 void feetech_responder_init(int data_pin)
 {
+    // data_pin is an Arduino logical pin number; convert to raw GPIO for register ops.
+    s_data_pin = (int)digitalPinToGPIONumber(data_pin);
     memset(s_regs, 0, sizeof(s_regs));
 
-    // Identity registers – explicitly zero (no EEPROM data on this device).
+    // Identity registers – explicitly zero (no EEPROM identity data on this device).
     s_regs[FEETECH_REG_FIRMWARE_MAJOR] = 0x00;
     s_regs[FEETECH_REG_FIRMWARE_MINOR] = 0x00;
     s_regs[FEETECH_REG_SERVO_SERIES]   = 0x00;
     s_regs[FEETECH_REG_MODEL_L]        = 0x00;
     s_regs[FEETECH_REG_MODEL_H]        = 0x00;
 
-    // Same GPIO for TX and RX – standard half-duplex wiring on the bus.
+    // Same logical pin for TX and RX – half-duplex wiring on the bus.
+    // Pass the Arduino logical pin (not the raw GPIO) so the BSP maps it correctly.
     s_serial->begin(SERVO_BAUD, SERIAL_8N1, data_pin /*rx*/, data_pin /*tx*/);
+
+    // Pre-load GPIO output register HIGH so tx_enable() step 1 doesn't glitch low.
+    if (data_pin < 32) {
+        GPIO.out_w1ts = (1UL << data_pin);
+    } else {
+        GPIO.out1_w1ts.data = (1UL << (data_pin - 32));
+    }
+
+    // Start with TX disconnected and output buffer disabled → pad is high-Z.
+    // Motors can now drive the bus freely.
+    tx_disable();
+
+#ifdef FEETECH_DEBUG
+    Serial.printf("[feetech] init arduino_pin=%d  gpio=%d  func_sel=%lu  gpio_en=%d\n",
+                  data_pin, s_data_pin,
+                  (unsigned long)GPIO.func_out_sel_cfg[s_data_pin].func_sel,
+                  (int)((GPIO.enable >> s_data_pin) & 1));
+#endif
 }
 
 void feetech_responder_update(float force_n)
@@ -126,7 +254,18 @@ void feetech_responder_poll(void)
     // Verify checksum: ~(id + length + body[0..length-2]) == body[length-1]
     uint8_t sum = id + length;
     for (uint8_t i = 0; i < length - 1; i++) sum += body[i];
-    if ((uint8_t)(~sum) != body[length - 1]) return;
+    if ((uint8_t)(~sum) != body[length - 1]) {
+#ifdef FEETECH_DEBUG
+        Serial.printf("[feetech] RX id=%02X – BAD CHECKSUM (got %02X want %02X)\n",
+                      id, body[length - 1], (uint8_t)(~sum));
+#endif
+        return;
+    }
+
+#ifdef FEETECH_DEBUG
+    debug_dump_pkt(id == FEETECH_SLAVE_ID ? "RX ours" : "RX other",
+                   id, length, body);
+#endif
 
     uint8_t inst = body[0];
 

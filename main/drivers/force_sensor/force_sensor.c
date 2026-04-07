@@ -113,7 +113,7 @@ float force_sensor_read(void)
     uint16_t adc_hard = (uint16_t)(sum_hard / SAMPLE_COUNT);
     uint16_t adc_soft = (uint16_t)(sum_soft / SAMPLE_COUNT);
 
-    Serial.printf("[dbg] adc_hard=%u adc_soft=%u\n", adc_hard, adc_soft);
+    // Serial.printf("[dbg] adc_hard=%u adc_soft=%u\n", adc_hard, adc_soft);
 
     return compute_force(adc_hard, adc_soft);
 }
