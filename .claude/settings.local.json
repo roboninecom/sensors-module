@@ -1,0 +1,13 @@
+{
+  "permissions": {
+    "allow": [
+      "WebFetch(domain:docs.arduino.cc)",
+      "WebFetch(domain:randomnerdtutorials.com)",
+      "WebFetch(domain:github.com)",
+      "WebFetch(domain:raw.githubusercontent.com)",
+      "WebSearch",
+      "Bash(./build.sh)",
+      "Bash(./build.sh 2>&1)"
+    ]
+  }
+}

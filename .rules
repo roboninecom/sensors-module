@@ -1,0 +1,14 @@
+This is firmware for a sensors module based on Arduino Nano ESP32 (ESP32-S3).
+Pinout: https://docs.arduino.cc/tutorials/nano-esp32/cheat-sheet/#esp32-pin-map
+        (also in docs/pinout-nano-esp32.md)
+
+Alternative board: ESP32-C3 Super Mini
+Pinout: https://randomnerdtutorials.com/getting-started-esp32-c3-super-mini/
+
+To switch boards, edit the BOARD variable in build.sh and the corresponding
+#define in main/common.h (see comments in both files).
+
+Supported hardware:
+* dual-channel FSR force sensor (high-force on A2/GPIO3, low-force on A3/GPIO4)
+
+Output: force readings over USB serial at 115200 baud, ~20 Hz.
