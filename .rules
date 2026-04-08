@@ -10,5 +10,15 @@ To switch boards, edit the BOARD variable in build.sh and the corresponding
 
 Supported hardware:
 * dual-channel FSR force sensor (high-force on A2/GPIO3, low-force on A3/GPIO4)
+* Feetech STS3215 servo bus on D3/GPIO6 (half-duplex, no direction pin)
 
-Output: force readings over USB serial at 115200 baud, ~20 Hz.
+Two compile-time modes (switch via #define MASTER_MODE in main/main.ino):
+
+  Slave mode (default):
+    Sits on the Feetech bus as ID 7; serves force data to an upstream master.
+    Output: force readings over USB serial at 115200 baud, ~20 Hz.
+
+  Master mode:
+    Sole master on the Feetech bus; controls motors (IDs 1–6) and reads the
+    local sensor.  Exposes everything over BLE (Nordic UART Service) so the
+    host sees a transparent Feetech bus — sensor at ID 7, motors at IDs 1–6.
