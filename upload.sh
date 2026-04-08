@@ -30,13 +30,13 @@ fi
 
 # Read FQBN from build.sh (re-source the board selection block)
 # Inline the same board logic so upload uses the same FQBN as build.
-BOARD="nano_esp32"   # keep in sync with build.sh
-# BOARD="super_mini"
+# BOARD="nano_esp32" # keep in sync with build.sh
+BOARD="super_mini"
 
 if [ "$BOARD" = "nano_esp32" ]; then
   FQBN="arduino:esp32:nano_nora"
 elif [ "$BOARD" = "super_mini" ]; then
-  FQBN="esp32:esp32:nologo_esp32c3_super_mini:CDCOnBoot=cdc"
+  FQBN="esp32:esp32:nologo_esp32c3_super_mini"
 else
   echo "[upload] Unknown BOARD: $BOARD"; exit 1
 fi

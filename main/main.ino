@@ -1,4 +1,5 @@
 #include "esp32-hal.h"
+#include "common.h"
 
 // ---- Mode select --------------------------------------------------------
 // Leave commented for slave mode: sit on the bus as ID 7 and serve
@@ -26,9 +27,9 @@
 #endif
 
 // ---- Pin assignments ----------------------------------------------------
-#define SENSOR_HIGH_FORCE  A3   // GPIO4 – high-force channel (large R_ref)
-#define SENSOR_LOW_FORCE   A2   // GPIO3 – low-force channel  (small R_ref)
-#define FEETECH_DATA_PIN   D3   // GPIO6 – servo bus DATA wire
+#define SENSOR_HIGH_FORCE  GPIO_0   // ADC1_CH0 – high-force channel
+#define SENSOR_LOW_FORCE   GPIO_1   // ADC1_CH1 – low-force channel
+#define FEETECH_DATA_PIN   GPIO_3   // servo bus DATA wire
 
 // ==========================================================================
 // MASTER MODE – Bluetooth bridge

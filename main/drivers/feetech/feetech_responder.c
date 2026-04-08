@@ -49,14 +49,15 @@
 #include <soc/gpio_sig_map.h>
 #include <string.h>
 
-// GPIO matrix signal indices (ESP32-S3).
+// GPIO matrix signal indices – values come from <soc/gpio_sig_map.h>.
 // U1TXD_OUT_IDX routes UART1 TX to a pad.
 // SIG_GPIO_OUT_IDX detaches any peripheral and routes the GPIO output register.
+// Fallbacks below are never used when the correct platform header is present.
 #ifndef U1TXD_OUT_IDX
-#  define U1TXD_OUT_IDX    15
+#  define U1TXD_OUT_IDX     9    // ESP32-C3
 #endif
 #ifndef SIG_GPIO_OUT_IDX
-#  define SIG_GPIO_OUT_IDX 256
+#  define SIG_GPIO_OUT_IDX 128   // ESP32-C3
 #endif
 
 #define SERVO_BAUD        1000000
@@ -78,28 +79,20 @@ static int s_data_pin = -1;
 
 static void tx_enable(void)
 {
-    // Step 1: re-enable the output buffer (func_sel is still SIG_GPIO_OUT_IDX so
+    // Step 1: re-enable the output buffer (out_sel is still SIG_GPIO_OUT_IDX so
     // the pad briefly drives HIGH from GPIO.out – same level as bus idle, no glitch).
-    if (s_data_pin < 32) {
-        GPIO.enable_w1ts = (1UL << s_data_pin);
-    } else {
-        GPIO.enable1_w1ts.data = (1UL << (s_data_pin - 32));
-    }
+    GPIO.enable_w1ts.val = (1UL << s_data_pin);
     // Step 2: connect UART1 TX signal to the pad.
-    GPIO.func_out_sel_cfg[s_data_pin].func_sel = U1TXD_OUT_IDX;
+    GPIO.func_out_sel_cfg[s_data_pin].out_sel = U1TXD_OUT_IDX;
 }
 
 static void tx_disable(void)
 {
     // Step 1: detach UART TX – pad now routes GPIO.out (HIGH) instead.
-    GPIO.func_out_sel_cfg[s_data_pin].func_sel = SIG_GPIO_OUT_IDX;
+    GPIO.func_out_sel_cfg[s_data_pin].out_sel = SIG_GPIO_OUT_IDX;
     // Step 2: disable the output buffer → pad is truly high-Z.
-    // With oen_sel=0 and func_sel=SIG_GPIO_OUT_IDX, OE source is GPIO.enable.
-    if (s_data_pin < 32) {
-        GPIO.enable_w1tc = (1UL << s_data_pin);
-    } else {
-        GPIO.enable1_w1tc.data = (1UL << (s_data_pin - 32));
-    }
+    // With oen_sel=0 and out_sel=SIG_GPIO_OUT_IDX, OE source is GPIO.enable.
+    GPIO.enable_w1tc.val = (1UL << s_data_pin);
 }
 
 // ---------------------------------------------------------------------------
@@ -184,26 +177,22 @@ void feetech_responder_init(int data_pin)
     s_regs[FEETECH_REG_MODEL_L]        = 0x00;
     s_regs[FEETECH_REG_MODEL_H]        = 0x00;
 
-    // Same logical pin for TX and RX – half-duplex wiring on the bus.
-    // Pass the Arduino logical pin (not the raw GPIO) so the BSP maps it correctly.
-    s_serial->begin(SERVO_BAUD, SERIAL_8N1, data_pin /*rx*/, data_pin /*tx*/);
+    // RX on the data pin; TX left unrouted (-1) – tx_enable()/tx_disable() connect
+    // and disconnect UART1_TXD to the same pin via the GPIO matrix at transmit time.
+    s_serial->begin(SERVO_BAUD, SERIAL_8N1, data_pin /*rx*/, -1 /*tx: manual*/);
 
     // Pre-load GPIO output register HIGH so tx_enable() step 1 doesn't glitch low.
-    if (data_pin < 32) {
-        GPIO.out_w1ts = (1UL << data_pin);
-    } else {
-        GPIO.out1_w1ts.data = (1UL << (data_pin - 32));
-    }
+    GPIO.out_w1ts.val = (1UL << data_pin);
 
     // Start with TX disconnected and output buffer disabled → pad is high-Z.
     // Motors can now drive the bus freely.
     tx_disable();
 
 #ifdef FEETECH_DEBUG
-    Serial.printf("[feetech] init arduino_pin=%d  gpio=%d  func_sel=%lu  gpio_en=%d\n",
+    Serial.printf("[feetech] init arduino_pin=%d  gpio=%d  out_sel=%lu  gpio_en=%d\n",
                   data_pin, s_data_pin,
-                  (unsigned long)GPIO.func_out_sel_cfg[s_data_pin].func_sel,
-                  (int)((GPIO.enable >> s_data_pin) & 1));
+                  (unsigned long)GPIO.func_out_sel_cfg[s_data_pin].out_sel,
+                  (int)((GPIO.enable.val >> s_data_pin) & 1));
 #endif
 }
 
