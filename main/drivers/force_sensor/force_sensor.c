@@ -32,15 +32,16 @@ static int s_pin_soft;
 // Math helpers
 // ---------------------------------------------------------------------------
 
-// Voltage-divider formula: R_fsr = R_ref × (ADC_MAX / adc − 1)
+// Pull-down: Vcc → R_fsr → ADC → R_ref → GND
+// No force: R_fsr → ∞, ADC → 0.  Full force: R_fsr → 0, ADC → ADC_MAX.
 static float adc_to_resistance(uint16_t adc, float r_ref_kohm)
 {
-    if (adc < 1) return 1e30f;  // open circuit
+    if (adc < 1) return 1e30f;
     return r_ref_kohm * (ADC_MAX - (float)adc) / (float)adc;
 }
 
 // Convert FSR resistance (kΩ) to force (N) via log-log interpolation.
-// Extrapolates above the table range; clamps below (avoids instability).
+// Extrapolates above the table range (light touch); caps below (high force).
 static float resistance_to_force(float r_kohm)
 {
     int last = FSR_TABLE_LEN - 1;
@@ -50,7 +51,7 @@ static float resistance_to_force(float r_kohm)
 
     float ln_r = logf(r_kohm);
 
-    // Above table range: extrapolate using first two entries
+    // Above table range (very light touch): extrapolate using first two entries.
     if (r_kohm >= FSR_TABLE[0].r_kohm) {
         float ln_r0 = logf(FSR_TABLE[0].r_kohm);
         float ln_r1 = logf(FSR_TABLE[1].r_kohm);
@@ -61,11 +62,11 @@ static float resistance_to_force(float r_kohm)
         return result > 0.0f ? result : 0.0f;
     }
 
-    // Below table range: clamp to maximum (log-log extrapolation is unstable here)
+    // Below table range (high force): cap at table maximum.
     if (r_kohm <= FSR_TABLE[last].r_kohm)
         return FSR_TABLE[last].force_n;
 
-    // Interpolate between bracketing entries
+    // Interpolate between bracketing entries.
     for (int i = 0; i < last; i++) {
         float r_hi = FSR_TABLE[i].r_kohm;
         float r_lo = FSR_TABLE[i + 1].r_kohm;
@@ -90,17 +91,35 @@ void force_sensor_init(int pin_hard, int pin_soft)
     analogSetAttenuation(ADC_11db);  // 0–3.3 V range for the full divider swing
 }
 
-// Average the force from both channels (equal weighting).
-// A channel with ADC == 0 (open circuit) contributes 0 N.
 static float compute_force(uint16_t adc_hard, uint16_t adc_soft)
 {
-    float force_hard = (adc_hard > 0)
-        ? resistance_to_force(adc_to_resistance(adc_hard, R_REF_HARD_KOHM))
-        : 0.0f;
-    float force_soft = (adc_soft > 0)
-        ? resistance_to_force(adc_to_resistance(adc_soft, R_REF_SOFT_KOHM))
-        : 0.0f;
-    return (force_hard + force_soft) / 2.0f;
+    float r_max = FSR_TABLE[0].r_kohm;
+
+    float r_hard = adc_to_resistance(adc_hard, R_REF_HARD_KOHM);
+    float r_soft = adc_to_resistance(adc_soft, R_REF_SOFT_KOHM);
+
+    bool hard_ok = (r_hard > 0.0f && r_hard < r_max);
+    // Soft defers to hard above the sensitivity crossover — but only when hard
+    // is actually active.  If hard sees nothing, use soft across its full range.
+    bool soft_ok = (r_soft > 0.0f && r_soft < r_max) &&
+                   (!hard_ok || r_soft > R_SOFT_MIN_KOHM);
+
+    if (!hard_ok && !soft_ok)
+        return 0.0f;
+
+    float sum = 0.0f;
+    int n = 0;
+    if (hard_ok) { sum += resistance_to_force(r_hard); n++; }
+    if (soft_ok) { sum += resistance_to_force(r_soft); n++; }
+    return sum / (float)n;
+}
+
+static const char *ch_status(uint16_t adc, float r, float r_min, float r_max)
+{
+    if (adc == 0)    return "open";
+    if (r >= r_max)  return "~0N";
+    if (r <= r_min)  return "cap";
+    return "ok";
 }
 
 float force_sensor_read(void)
@@ -113,7 +132,15 @@ float force_sensor_read(void)
     uint16_t adc_hard = (uint16_t)(sum_hard / SAMPLE_COUNT);
     uint16_t adc_soft = (uint16_t)(sum_soft / SAMPLE_COUNT);
 
-    // Serial.printf("[dbg] adc_hard=%u adc_soft=%u\n", adc_hard, adc_soft);
+    float result = compute_force(adc_hard, adc_soft);
 
-    return compute_force(adc_hard, adc_soft);
+    float r_max = FSR_TABLE[0].r_kohm;
+    float r_hard = adc_to_resistance(adc_hard, R_REF_HARD_KOHM);
+    float r_soft = adc_to_resistance(adc_soft, R_REF_SOFT_KOHM);
+    /* Serial.printf("[dbg] hard: adc=%u[%s] | soft: adc=%u[%s] | -> %.1fN\n",
+                  adc_hard, ch_status(adc_hard, r_hard, FSR_TABLE[FSR_TABLE_LEN-1].r_kohm, r_max),
+                  adc_soft, ch_status(adc_soft, r_soft, R_SOFT_MIN_KOHM, r_max),
+                  result); */
+
+    return result;
 }

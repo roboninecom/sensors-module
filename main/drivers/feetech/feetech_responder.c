@@ -117,12 +117,11 @@ static void discard_echo(uint8_t n)
 static void debug_dump_pkt(const char *label, uint8_t id, uint8_t length,
                             const uint8_t *body)
 {
-    Serial.printf("[feetech] %s id=%02X len=%u inst=%02X",
-                  label, id, length, body[0]);
-    for (uint8_t i = 1; i < length - 1; i++) {
-        Serial.printf(" %02X", body[i]);
-    }
-    Serial.printf(" cs=%02X\n", body[length - 1]);
+    // Serial.printf("[feetech] %s id=%02X len=%u inst=%02X", label, id, length, body[0]);
+    // for (uint8_t i = 1; i < length - 1; i++) {
+    //     Serial.printf(" %02X", body[i]);
+    // }
+    // Serial.printf(" cs=%02X\n", body[length - 1]);
 }
 #endif
 
@@ -149,9 +148,9 @@ static void slave_respond(uint8_t error, const uint8_t *data, uint8_t data_len)
     return;   // TX suppressed – sensor never drives the bus; motors should be visible
 #endif
 #ifdef FEETECH_DEBUG
-    Serial.printf("[feetech] TX err=%02X data_len=%u:", error, data_len);
-    for (uint8_t i = 0; i < data_len; i++) Serial.printf(" %02X", data[i]);
-    Serial.printf("\n");
+    // Serial.printf("[feetech] TX err=%02X data_len=%u:", error, data_len);
+    // for (uint8_t i = 0; i < data_len; i++) Serial.printf(" %02X", data[i]);
+    // Serial.printf("\n");
 #endif
     tx_enable();
     s_serial->write(pkt, pos);
@@ -189,10 +188,10 @@ void feetech_responder_init(int data_pin)
     tx_disable();
 
 #ifdef FEETECH_DEBUG
-    Serial.printf("[feetech] init arduino_pin=%d  gpio=%d  out_sel=%lu  gpio_en=%d\n",
-                  data_pin, s_data_pin,
-                  (unsigned long)GPIO.func_out_sel_cfg[s_data_pin].out_sel,
-                  (int)((GPIO.enable.val >> s_data_pin) & 1));
+  //  Serial.printf("[feetech] init arduino_pin=%d  gpio=%d  out_sel=%lu  gpio_en=%d\n",
+  //                data_pin, s_data_pin,
+  //                (unsigned long)GPIO.func_out_sel_cfg[s_data_pin].out_sel,
+  //                (int)((GPIO.enable.val >> s_data_pin) & 1));
 #endif
 }
 
@@ -245,8 +244,7 @@ void feetech_responder_poll(void)
     for (uint8_t i = 0; i < length - 1; i++) sum += body[i];
     if ((uint8_t)(~sum) != body[length - 1]) {
 #ifdef FEETECH_DEBUG
-        Serial.printf("[feetech] RX id=%02X – BAD CHECKSUM (got %02X want %02X)\n",
-                      id, body[length - 1], (uint8_t)(~sum));
+        // Serial.printf("[feetech] RX id=%02X – BAD CHECKSUM (got %02X want %02X)\n", id, body[length - 1], (uint8_t)(~sum));
 #endif
         return;
     }
