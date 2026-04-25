@@ -28,9 +28,11 @@ static volatile size_t s_rx_len = 0;
 class ServerCB : public BLEServerCallbacks {
     void onConnect(BLEServer *) override {
         s_connected = true;
+        Serial.println("[bt] client connected");
     }
     void onDisconnect(BLEServer *server) override {
         s_connected = false;
+        Serial.println("[bt] client disconnected, restarting advertising");
         server->startAdvertising();
     }
 };
@@ -73,6 +75,8 @@ void bluetooth_init(const char *device_name)
     adv->setScanResponse(true);
     adv->setMinPreferred(0x06);
     BLEDevice::startAdvertising();
+
+    Serial.printf("[bt] advertising as \"%s\"\n", device_name);
 }
 
 bool bluetooth_connected(void)
