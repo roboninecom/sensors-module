@@ -1,18 +1,20 @@
 #include "esp32-hal.h"
 #include "common.h"
+#include <sys/unistd.h>
 
 // ---- Mode select --------------------------------------------------------
 // Leave commented for slave mode: sit on the bus as ID 7 and serve
 // force-sensor data to an upstream controller.
 // Uncomment for master mode: become the sole bus master and expose both
 // motors and the sensor transparently over Bluetooth.
-// #define MASTER_MODE
+#define MASTER_MODE
 
 // ---- Drivers ------------------------------------------------------------
 #include "drivers/force_sensor/force_sensor.h"
 #include "drivers/force_sensor/force_sensor.c"
 
 #ifdef MASTER_MODE
+// #  define FEETECH_DEBUG
 #  include "drivers/feetech/feetech_master.h"
 #  include "drivers/feetech/feetech_master.c"
 #  include "system/bluetooth.h"
@@ -104,9 +106,10 @@ static void handle_sensor_packet(const uint8_t *pkt, uint8_t pkt_len)
 void setup()
 {
     Serial.begin(115200);
+    delay(2000);
     force_sensor_init(SENSOR_HIGH_FORCE, SENSOR_LOW_FORCE);
     feetech_master_init(FEETECH_DATA_PIN);
-    bluetooth_init("robonine-sensors");
+    bluetooth_init("soarm-robonine");
 }
 
 void loop()
@@ -126,6 +129,17 @@ void loop()
     if (s_rx_pkt[0] != 0xFF || s_rx_pkt[1] != 0xFF) return;
 
     uint8_t id = s_rx_pkt[2];
+#ifdef FEETECH_DEBUG
+    uint8_t inst = s_rx_pkt[4];
+    if (inst == 0x02 && rx_len >= 8)
+        Serial.printf("[bt  RX] id=%02X READ reg=%02X n=%u\n", id, s_rx_pkt[5], s_rx_pkt[6]);
+    else if (id == 0xFE) {
+        Serial.printf("[bt  RX] BROADCAST WRITE len=%u:", (unsigned)rx_len);
+        for (size_t _i = 0; _i < rx_len; _i++) Serial.printf(" %02X", s_rx_pkt[_i]);
+        Serial.printf("\n");
+    } else
+        Serial.printf("[bt  RX] id=%02X inst=%02X len=%u\n", id, inst, (unsigned)rx_len);
+#endif
 
     if (id == SENSOR_BUS_ID) {
         // Sensor request: serve locally, never touch the physical bus.
@@ -139,6 +153,10 @@ void loop()
         // Motor packet: forward to bus and relay the response back to the host.
         uint8_t n = feetech_master_transact(s_rx_pkt, (uint8_t)rx_len,
                                              s_resp_buf, sizeof(s_resp_buf));
+#ifdef FEETECH_DEBUG
+        if (n == 0) Serial.printf("[bt  TX] id=%02X no response to forward\n", id);
+        else         Serial.printf("[bt  TX] id=%02X forwarding %u bytes\n", id, n);
+#endif
         if (n > 0) bluetooth_send(s_resp_buf, n);
     }
 }
