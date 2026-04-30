@@ -29,9 +29,9 @@
 #endif
 
 // ---- Pin assignments ----------------------------------------------------
-#define SENSOR_HIGH_FORCE  GPIO_0   // ADC1_CH0 – high-force channel
-#define SENSOR_LOW_FORCE   GPIO_1   // ADC1_CH1 – low-force channel
-#define FEETECH_DATA_PIN   GPIO_3   // servo bus DATA wire
+#define SENSOR_HIGH_FORCE  GPIO_D0   // D0/GPIO0 – high-force channel
+#define SENSOR_LOW_FORCE   GPIO_D1   // D1/GPIO1 – low-force channel
+#define FEETECH_DATA_PIN   GPIO_D3   // D3/GPIO21 – servo bus DATA wire
 
 // ==========================================================================
 // MASTER MODE – Bluetooth bridge

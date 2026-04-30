@@ -1,6 +1,6 @@
 # Sensors Module
 
-Firmware for a sensors module based on the **ESP32-C3 Super Mini**.  
+Firmware for a sensors module based on the **Seeed XIAO ESP32-C6**.  
 Part of the Robonine project — reads force data and bridges it to a Feetech servo bus.
 
 ## Electrical Diagram
@@ -8,19 +8,10 @@ Part of the Robonine project — reads force data and bridges it to a Feetech se
 [![Sensor Module Schematic](diagrams/sensor-module.svg)](diagrams/sensor-module.svg)
 
 
-## Operating Modes
-
-Switch between modes with `#define MASTER_MODE` in `main/main.ino`.
-
-### Slave mode (default)
+## Operating Mode
 
 Sits on the Feetech bus as **ID 7**; serves force data to an upstream master.  
 Also streams force readings over USB serial at **115200 baud, ~20 Hz**.
-
-### Master mode
-
-Sole master on the Feetech bus; controls motors (IDs 1–6) and reads the local sensor.  
-Exposes everything over **BLE (Nordic UART Service)** so the host sees a transparent Feetech bus — sensor at ID 7, motors at IDs 1–6.
 
 ## Building & Flashing
 
@@ -31,4 +22,4 @@ Exposes everything over **BLE (Nordic UART Service)** so the host sees a transpa
 
 ## References
 
-- [ESP32-C3 Super Mini pinout](https://randomnerdtutorials.com/getting-started-esp32-c3-super-mini/) (also `docs/pinout-super-mini.md`)
+- [Seeed XIAO ESP32-C6 getting started](https://wiki.seeedstudio.com/xiao_esp32c6_getting_started/) (also `docs/pinout-xiao-c6.md`)

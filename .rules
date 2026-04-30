@@ -1,18 +1,11 @@
-This is firmware for a sensors module based on ESP32-C3 Super Mini.
-Pinout: https://randomnerdtutorials.com/getting-started-esp32-c3-super-mini/
-        (also in docs/pinout-super-mini.md)
+This is firmware for a sensors module based on Seeed XIAO ESP32-C6.
+Pinout: https://wiki.seeedstudio.com/xiao_esp32c6_getting_started/
+        (also in docs/pinout-xiao-c6.md)
 
 Supported hardware:
-* dual-channel FSR force sensor (high-force on GPIO0, low-force on GPIO1)
-* Feetech STS3215 servo bus on GPIO3 (half-duplex, no direction pin)
+* dual-channel FSR force sensor (high-force on D0/GPIO0, low-force on D1/GPIO1)
+* Feetech STS3215 servo bus on D3/GPIO21 (half-duplex, no direction pin)
 
-Two compile-time modes (switch via #define MASTER_MODE in main/main.ino):
-
-  Slave mode (default):
-    Sits on the Feetech bus as ID 7; serves force data to an upstream master.
-    Output: force readings over USB serial at 115200 baud, ~20 Hz.
-
-  Master mode:
-    Sole master on the Feetech bus; controls motors (IDs 1–6) and reads the
-    local sensor.  Exposes everything over BLE (Nordic UART Service) so the
-    host sees a transparent Feetech bus — sensor at ID 7, motors at IDs 1–6.
+Operating mode (slave only):
+  Sits on the Feetech bus as ID 7; serves force data to an upstream master.
+  Output: force readings over USB serial at 115200 baud, ~20 Hz.

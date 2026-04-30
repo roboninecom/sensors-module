@@ -11,11 +11,10 @@ ACLI_CONFIG="$SCRIPT_DIR/arduino-cli.yaml"
 # ---------------------------------------------------------------------------
 # Board selection
 # Uncomment the board you want to build for.
-# Also update #define BOARD_SUPER_MINI in main/common.h accordingly.
 # ---------------------------------------------------------------------------
 
 # BOARD="nano_esp32" # Arduino Nano ESP32 (ESP32-S3)
-BOARD="super_mini"   # ESP32-C3 Super Mini
+BOARD="xiao_c6"      # Seeed XIAO ESP32-C6
 
 # ---------------------------------------------------------------------------
 if [ "$BOARD" = "nano_esp32" ]; then
@@ -23,14 +22,11 @@ if [ "$BOARD" = "nano_esp32" ]; then
   PLATFORM="arduino:esp32"
   PLATFORM_URL=""
   BUILD_FLAGS=()
-elif [ "$BOARD" = "super_mini" ]; then
-  FQBN="esp32:esp32:nologo_esp32c3_super_mini"
+elif [ "$BOARD" = "xiao_c6" ]; then
+  FQBN="esp32:esp32:XIAO_ESP32C6"
   PLATFORM="esp32:esp32"
   PLATFORM_URL="https://espressif.github.io/arduino-esp32/package_esp32_index.json"
-  BUILD_FLAGS=(
-    --build-property "build.flash_mode=dio"
-    --build-property "build.boot=dio"
-  )
+  BUILD_FLAGS=()
 else
   echo "[build] Unknown BOARD: $BOARD"; exit 1
 fi
