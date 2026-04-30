@@ -7,6 +7,9 @@
 //         (also in docs/pinout-xiao-c6.md)
 // ---------------------------------------------------------------------------
 
+// Onboard user LED (blue, active-LOW)
+#define GPIO_LED_BLUE  15
+
 // Arduino D-pin → GPIO mapping
 #define GPIO_D0   0    // D0 — ADC
 #define GPIO_D1   1    // D1 — ADC

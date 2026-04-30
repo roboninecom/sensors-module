@@ -73,6 +73,8 @@ static HardwareSerial *s_serial = &Serial1;
 static uint8_t s_regs[REG_MAP_SIZE];
 static int s_data_pin = -1;
 
+extern volatile bool externalMasterDetected;
+
 // ---------------------------------------------------------------------------
 // TX direction control – enable only while actively transmitting
 // ---------------------------------------------------------------------------
@@ -248,6 +250,9 @@ void feetech_responder_poll(void)
 #endif
         return;
     }
+
+    // Checksum-verified packet: a real master is on the bus.
+    externalMasterDetected = true;
 
 #ifdef FEETECH_DEBUG
     debug_dump_pkt(id == FEETECH_SLAVE_ID ? "RX ours" : "RX other",
