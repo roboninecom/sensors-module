@@ -89,10 +89,20 @@ uint8_t feetech_master_transact(const uint8_t *pkt, uint8_t pkt_len,
                                   // releasing first lets a fast-responding servo drive
                                   // the bus without fighting our idle-HIGH output
 
+    // Response format: FF FF ID LEN ERR [data...] CHK — total = 4 + LEN bytes.
+    // Once 4 bytes are in hand the expected packet size is known; bail early
+    // instead of always burning the full SERVO_TIMEOUT_MS window.
     uint32_t deadline = millis() + SERVO_TIMEOUT_MS;
-    uint8_t  n = 0;
-    while (n < resp_max && millis() < deadline) {
-        if (fm_serial->available()) resp_buf[n++] = fm_serial->read();
+    uint8_t  n        = 0;
+    uint8_t  expected = resp_max;
+    while (n < expected && millis() < deadline) {
+        if (fm_serial->available()) {
+            resp_buf[n++] = fm_serial->read();
+            if (n == 4 && resp_buf[0] == 0xFF && resp_buf[1] == 0xFF) {
+                uint8_t total = 4 + resp_buf[3];
+                if (total < resp_max) expected = total;
+            }
+        }
     }
 #ifdef FEETECH_DEBUG
     if (n == 0) {

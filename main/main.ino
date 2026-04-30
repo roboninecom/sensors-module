@@ -50,9 +50,7 @@ static void sensor_regs_update(float force_n)
     s_sensor_regs[SENSOR_REG_FORCE_H] = (uint8_t)(mn >> 8);
 }
 
-static uint8_t build_response(uint8_t id, uint8_t error,
-                               const uint8_t *data, uint8_t data_len,
-                               uint8_t *out)
+static uint8_t build_response(uint8_t id, uint8_t error, const uint8_t *data, uint8_t data_len, uint8_t *out)
 {
     uint8_t length = 2 + data_len;
     uint8_t sum    = id + length + error;
@@ -83,8 +81,7 @@ static void handle_sensor_packet(const uint8_t *pkt, uint8_t pkt_len)
             bluetooth_send(s_resp_buf, n);
             return;
         }
-        uint8_t n = build_response(SENSOR_BUS_ID, 0,
-                                   &s_sensor_regs[reg], read_len, s_resp_buf);
+        uint8_t n = build_response(SENSOR_BUS_ID, 0, &s_sensor_regs[reg], read_len, s_resp_buf);
         bluetooth_send(s_resp_buf, n);
     }
     // WRITE: silently ignored – sensor registers are read-only
@@ -99,8 +96,7 @@ static volatile bool      s_check_mode = false;
 
 static void mode_timer_cb(void *arg)
 {
-    if (!externalMasterDetected)
-        s_check_mode = true;
+    if (!externalMasterDetected) s_check_mode = true;
 }
 
 // ==========================================================================
@@ -108,15 +104,12 @@ static void mode_timer_cb(void *arg)
 void setup()
 {
     Serial.begin(115200);
-    delay(2000);
+    delay(1000);
     Serial.println("[setup] start");
 
     pinMode(GPIO_LED_BLUE, OUTPUT);
     digitalWrite(GPIO_LED_BLUE, HIGH);   // off (active-low)
-    Serial.println("[setup] LED ok");
-
     force_sensor_init(SENSOR_HIGH_FORCE, SENSOR_LOW_FORCE);
-    Serial.println("[setup] force sensor ok");
 
     feetech_responder_init(FEETECH_DATA_PIN);
     Serial.println("[setup] responder ok");
@@ -142,10 +135,12 @@ void loop()
     // Rate-limited heartbeat so we know loop() is alive.
     static uint32_t last_hb_ms = 0;
     uint32_t hb_now = millis();
+
     if (hb_now - last_hb_ms >= 1000) {
         last_hb_ms = hb_now;
-        Serial.printf("[loop] alive master=%d chk=%d ext=%d\n",
-                      (int)masterMode, (int)s_check_mode, (int)externalMasterDetected);
+#ifdef FEETECH_DEBUG
+        Serial.printf("[loop] alive master=%d chk=%d ext=%d\n", (int)masterMode, (int)s_check_mode, (int)externalMasterDetected);
+#endif
     }
 
     // Master-mode transition: armed by timer, executed here to keep analogRead
@@ -185,6 +180,7 @@ void loop()
 
         // Blink blue LED: 100 ms on, 1000 ms off.
         uint32_t led_interval = led_on ? 50 : 1000;
+
         if (now - led_change_ms >= led_interval) {
             led_on = !led_on;
             digitalWrite(GPIO_LED_BLUE, led_on ? LOW : HIGH);
@@ -216,8 +212,7 @@ void loop()
             feetech_master_send(s_rx_pkt, (uint8_t)rx_len);
         } else {
             // Motor packet: forward to bus and relay the response back to host.
-            uint8_t n = feetech_master_transact(s_rx_pkt, (uint8_t)rx_len,
-                                                s_resp_buf, sizeof(s_resp_buf));
+            uint8_t n = feetech_master_transact(s_rx_pkt, (uint8_t)rx_len, s_resp_buf, sizeof(s_resp_buf));
 #ifdef FEETECH_DEBUG
             if (n == 0) Serial.printf("[bt  TX] id=%02X no response to forward\n", id);
             else         Serial.printf("[bt  TX] id=%02X forwarding %u bytes\n", id, n);

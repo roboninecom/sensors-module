@@ -16,12 +16,23 @@
 // Web Bluetooth on Chrome negotiates up to 512; ESP32 matches it.
 #define BT_PAYLOAD_SIZE  509
 
+// SPSC ring buffer: BLE task writes (head), main loop reads (tail).
+// 4 slots prevents motor requests from being overwritten while the main
+// loop is busy inside feetech_master_transact.
+#define BT_QUEUE_DEPTH  4
+
+typedef struct {
+    uint8_t         data[BT_RX_BUF_SIZE];
+    volatile size_t len;
+} bt_rx_slot_t;
+
 static BLEServer         *s_server  = nullptr;
 static BLECharacteristic *s_tx_char = nullptr;
 static bool               s_connected = false;
 
-static uint8_t         s_rx_buf[BT_RX_BUF_SIZE];
-static volatile size_t s_rx_len = 0;
+static bt_rx_slot_t     s_rx_slots[BT_QUEUE_DEPTH];
+static volatile uint8_t s_rx_head = 0;   // next write index (BLE task)
+static volatile uint8_t s_rx_tail = 0;   // next read index (main loop)
 
 // ---- callbacks ----
 
@@ -39,11 +50,13 @@ class ServerCB : public BLEServerCallbacks {
 
 class RxCB : public BLECharacteristicCallbacks {
     void onWrite(BLECharacteristic *ch) override {
+        uint8_t next = (s_rx_head + 1) % BT_QUEUE_DEPTH;
+        if (next == s_rx_tail) return;   // queue full – drop (shouldn't happen in normal use)
         size_t len = ch->getLength();
-        if (len > BT_RX_BUF_SIZE)
-            len = BT_RX_BUF_SIZE;
-        memcpy(s_rx_buf, ch->getData(), len);
-        s_rx_len = len;
+        if (len > BT_RX_BUF_SIZE) len = BT_RX_BUF_SIZE;
+        memcpy(s_rx_slots[s_rx_head].data, ch->getData(), len);
+        s_rx_slots[s_rx_head].len = len;
+        s_rx_head = next;   // commit after data is written
     }
 };
 
@@ -102,12 +115,10 @@ void bluetooth_send(const uint8_t *data, size_t len)
 
 size_t bluetooth_recv(uint8_t *buf, size_t max_len)
 {
-    if (s_rx_len == 0)
-        return 0;
-    size_t n = s_rx_len;
-    if (n > max_len)
-        n = max_len;
-    memcpy(buf, s_rx_buf, n);
-    s_rx_len = 0;
+    if (s_rx_head == s_rx_tail) return 0;
+    size_t n = s_rx_slots[s_rx_tail].len;
+    if (n > max_len) n = max_len;
+    memcpy(buf, s_rx_slots[s_rx_tail].data, n);
+    s_rx_tail = (s_rx_tail + 1) % BT_QUEUE_DEPTH;
     return n;
 }
