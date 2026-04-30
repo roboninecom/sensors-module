@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-PORT="/dev/ttyACM0"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PORT=""
 BAUD="115200"
 
 for arg in "$@"; do
@@ -11,6 +12,14 @@ for arg in "$@"; do
     *) echo "Unknown argument: $arg"; exit 1 ;;
   esac
 done
+
+if [ -z "$PORT" ] && [ -f "$SCRIPT_DIR/latest.port" ]; then
+  PORT=$(cat "$SCRIPT_DIR/latest.port")
+fi
+if [ -z "$PORT" ]; then
+  echo "[monitor] No port specified and no latest.port found. Run upload.sh first or use --port=."
+  exit 1
+fi
 
 if python3 -c "import serial" &>/dev/null 2>&1; then
   echo "[monitor] Port: $PORT @ ${BAUD} baud (Ctrl+C to exit)"

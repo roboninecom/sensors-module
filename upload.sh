@@ -7,7 +7,7 @@ TOOLS_DIR="$SCRIPT_DIR/tools"
 ACLI="$TOOLS_DIR/arduino-cli"
 ACLI_CONFIG="$SCRIPT_DIR/arduino-cli.yaml"
 
-PORT="/dev/ttyACM0"
+PORT=""
 SKIP_BUILD=0
 
 # ---------------------------------------------------------------------------
@@ -44,6 +44,12 @@ fi
 # ---------------------------------------------------------------------------
 # Upload via arduino-cli
 # ---------------------------------------------------------------------------
+if [ -z "$PORT" ]; then
+  PORT=$(ls /dev/ttyACM* /dev/ttyUSB* 2>/dev/null | head -1 || true)
+  [ -z "$PORT" ] && { echo "[upload] No serial port found. Connect the board and try again."; exit 1; }
+  echo "[upload] Auto-detected port: $PORT"
+fi
+
 echo "[upload] Port: $PORT"
 echo "[upload] FQBN: $FQBN"
 echo "[upload] Uploading..."
@@ -54,4 +60,5 @@ echo "[upload] Uploading..."
   --port "$PORT" \
   --input-dir "$BUILD_DIR"
 
+echo "$PORT" > "$SCRIPT_DIR/latest.port"
 echo "[upload] Done."

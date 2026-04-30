@@ -2,3 +2,4 @@ build/
 tools/
 arduino-cli.yaml
 *.lck
+latest.port

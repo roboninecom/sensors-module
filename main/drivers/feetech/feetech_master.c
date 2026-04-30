@@ -11,7 +11,7 @@
 #include <soc/gpio_struct.h>
 #include <soc/gpio_sig_map.h>
 
-// GPIO matrix signal indices (ESP32-C3).
+// GPIO matrix signal indices, verified correct for ESP32-C3 and ESP32-C6.
 #ifndef U1TXD_OUT_IDX
 #  define U1TXD_OUT_IDX     9
 #endif

@@ -99,9 +99,7 @@ static volatile bool      s_check_mode = false;
 
 static void mode_timer_cb(void *arg)
 {
-    if (externalMasterDetected)
-        Serial.println("[mode] timer: external master detected, self-promotion locked");
-    else
+    if (!externalMasterDetected)
         s_check_mode = true;
 }
 
@@ -111,26 +109,56 @@ void setup()
 {
     Serial.begin(115200);
     delay(2000);
+    Serial.println("[setup] start");
+
     pinMode(GPIO_LED_BLUE, OUTPUT);
     digitalWrite(GPIO_LED_BLUE, HIGH);   // off (active-low)
+    Serial.println("[setup] LED ok");
+
     force_sensor_init(SENSOR_HIGH_FORCE, SENSOR_LOW_FORCE);
+    Serial.println("[setup] force sensor ok");
+
     feetech_responder_init(FEETECH_DATA_PIN);
+    Serial.println("[setup] responder ok");
 
     esp_timer_create_args_t ta = {};
     ta.callback = mode_timer_cb;
     ta.name     = "mode_chk";
-    esp_timer_create(&ta, &s_mode_timer);
-    esp_timer_start_periodic(s_mode_timer, 250 * 1000ULL);   // period in µs
+    esp_err_t err = esp_timer_create(&ta, &s_mode_timer);
+    if (err != ESP_OK) {
+        Serial.printf("[setup] timer create FAILED: %d\n", err);
+        return;
+    }
+    err = esp_timer_start_periodic(s_mode_timer, 250 * 1000ULL);
+    if (err != ESP_OK) {
+        Serial.printf("[setup] timer start FAILED: %d\n", err);
+        return;
+    }
+    Serial.println("[setup] timer ok – entering loop");
 }
 
 void loop()
 {
+    // Rate-limited heartbeat so we know loop() is alive.
+    static uint32_t last_hb_ms = 0;
+    uint32_t hb_now = millis();
+    if (hb_now - last_hb_ms >= 1000) {
+        last_hb_ms = hb_now;
+        Serial.printf("[loop] alive master=%d chk=%d ext=%d\n",
+                      (int)masterMode, (int)s_check_mode, (int)externalMasterDetected);
+    }
+
     // Master-mode transition: armed by timer, executed here to keep analogRead
     // and init calls on the main Arduino task.
+    // Poll the bus before the blocking ADC reads so any pending PING/READ is
+    // answered before we stall – analogRead can take 4–10 ms and the Feetech
+    // master's response window is only 5 ms.
     if (s_check_mode && !masterMode) {
         s_check_mode = false;
+        feetech_responder_poll();                      // drain before blocking
         int adc_high = analogRead(SENSOR_HIGH_FORCE);
         int adc_low  = analogRead(SENSOR_LOW_FORCE);
+        feetech_responder_poll();                      // drain anything that arrived during ADC
 
         if (adc_high > 1000 && adc_low > 1000) {
             Serial.println("[mode] -> activating master + BT");

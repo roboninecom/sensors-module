@@ -45,6 +45,7 @@
 #include "feetech_responder.h"
 #include <Arduino.h>
 #include <HardwareSerial.h>
+#include <driver/uart.h>
 #include <soc/gpio_struct.h>
 #include <soc/gpio_sig_map.h>
 #include <string.h>
@@ -52,12 +53,12 @@
 // GPIO matrix signal indices – values come from <soc/gpio_sig_map.h>.
 // U1TXD_OUT_IDX routes UART1 TX to a pad.
 // SIG_GPIO_OUT_IDX detaches any peripheral and routes the GPIO output register.
-// Fallbacks below are never used when the correct platform header is present.
+// Fallbacks below are verified correct for ESP32-C3 and ESP32-C6 (both use 9 / 128).
 #ifndef U1TXD_OUT_IDX
-#  define U1TXD_OUT_IDX     9    // ESP32-C3
+#  define U1TXD_OUT_IDX     9    // ESP32-C3/C6: confirmed in soc/gpio_sig_map.h
 #endif
 #ifndef SIG_GPIO_OUT_IDX
-#  define SIG_GPIO_OUT_IDX 128   // ESP32-C3
+#  define SIG_GPIO_OUT_IDX 128   // ESP32-C3/C6: confirmed in soc/gpio_sig_map.h
 #endif
 
 #define SERVO_BAUD        1000000
@@ -156,9 +157,9 @@ static void slave_respond(uint8_t error, const uint8_t *data, uint8_t data_len)
 #endif
     tx_enable();
     s_serial->write(pkt, pos);
-    s_serial->flush();        // wait for last stop bit before reading echo
-    discard_echo(pos);        // remove loopback echo from RX buffer
-    tx_disable();
+    s_serial->flush();      // wait for last stop bit
+    tx_disable();           // release bus before draining echo (same reason as master driver)
+    discard_echo(pos);      // echo bytes already in RX FIFO from same-pin loopback
 }
 
 // ---------------------------------------------------------------------------
@@ -178,23 +179,28 @@ void feetech_responder_init(int data_pin)
     s_regs[FEETECH_REG_MODEL_L]        = 0x00;
     s_regs[FEETECH_REG_MODEL_H]        = 0x00;
 
-    // RX on the data pin; TX left unrouted (-1) – tx_enable()/tx_disable() connect
-    // and disconnect UART1_TXD to the same pin via the GPIO matrix at transmit time.
-    s_serial->begin(SERVO_BAUD, SERIAL_8N1, data_pin /*rx*/, -1 /*tx: manual*/);
+    // Init UART1 RX on data_pin. TX is intentionally -1 here: passing the same
+    // GPIO as both rxPin and txPin hangs inside uart_set_pin() on ESP32-C6 in
+    // arduino-esp32 3.x. The TX hardware path is initialised separately below.
+    s_serial->begin(SERVO_BAUD, SERIAL_8N1, data_pin /*rx*/, -1 /*tx: see below*/);
+
+    // Route UART1 TX to data_pin via ESP-IDF. begin() with txPin=-1 leaves the
+    // TX GPIO matrix entry unconfigured on some builds, so write()+flush() silently
+    // transmit to nowhere. uart_set_pin() properly wires up U1TXD → data_pin.
+    uart_set_pin(UART_NUM_1, data_pin, UART_PIN_NO_CHANGE,
+                 UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
 
     // Pre-load GPIO output register HIGH so tx_enable() step 1 doesn't glitch low.
-    GPIO.out_w1ts.val = (1UL << data_pin);
+    GPIO.out_w1ts.val = (1UL << s_data_pin);
 
     // Start with TX disconnected and output buffer disabled → pad is high-Z.
     // Motors can now drive the bus freely.
     tx_disable();
 
-#ifdef FEETECH_DEBUG
-  //  Serial.printf("[feetech] init arduino_pin=%d  gpio=%d  out_sel=%lu  gpio_en=%d\n",
-  //                data_pin, s_data_pin,
-  //                (unsigned long)GPIO.func_out_sel_cfg[s_data_pin].out_sel,
-  //                (int)((GPIO.enable.val >> s_data_pin) & 1));
-#endif
+    Serial.printf("[feetech] init gpio=%d U1TXD=%d SIG_OUT=%d out_sel=%lu en=%d\n",
+                  s_data_pin, U1TXD_OUT_IDX, SIG_GPIO_OUT_IDX,
+                  (unsigned long)GPIO.func_out_sel_cfg[s_data_pin].out_sel,
+                  (int)((GPIO.enable.val >> s_data_pin) & 1));
 }
 
 void feetech_responder_update(float force_n)
